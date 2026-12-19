@@ -82,7 +82,7 @@ public class TwseVolDwner extends AbstractDownloader {
             IOUtils.closeQuietly(is);
         }
 
-        if (!"OK".equals(rep.getString("stat"))){
+        if (!"OK".equals(rep.optString("stat"))){
             logger.debug("{} don't have data", fetchStart);
             return true;
         }
@@ -92,27 +92,31 @@ public class TwseVolDwner extends AbstractDownloader {
             IntStream.range(0, data.length()).forEach(idx -> {
                 JSONArray e = data.getJSONArray(idx);
                 String date = e.getString(0);
-                String share = e.getString(1);
-                String tradeNo = e.getString(2);
-                String close = e.getString(3);
-                String points = e.getString(4);
+                String shares = e.getString(1);
+                String amount = e.getString(2);
+                String transactions = e.getString(3);
+                String index = e.getString(4);
+                String points = e.getString(5);
 
                 String[] d = StringUtils.split(date, "/");
-                date = this.fetchStart.getYear() + d[1] + d[2];
-                share = StringUtils.remove(share, ",");
-                tradeNo = StringUtils.remove(tradeNo, ",");
-                close = StringUtils.remove(close, ",");
+                date = String.format("%04d%s%s", Integer.parseInt(d[0]) + 1911, d[1], d[2]);
+                shares = StringUtils.remove(shares, ",");
+                amount = StringUtils.remove(amount, ",");
+                transactions = StringUtils.remove(transactions, ",");
+                index = StringUtils.remove(index, ",");
                 points = StringUtils.remove(points, ",");
 
-                logger.debug("{},{},{},{},{},{},{}", date, share, tradeNo, close, points);
-                lines.add(String.format("%s,%s,%s,%s,%s", date, share, tradeNo, points, points));
+                logger.debug("{},{},{},{},{},{}", date, shares, amount, transactions, index, points);
+                lines.add(String.format("%s,%s,%s,%s,%s,%s", date, shares, amount, transactions, index, points));
             });
         } catch (JSONException e) {
             if (!e.getMessage().contains("not found")){
                 throw e;
             }
         }
-        storage.save(lines, this);
+        if (!lines.isEmpty()) {
+            storage.save(lines, this);
+        }
 
         return true;
     }

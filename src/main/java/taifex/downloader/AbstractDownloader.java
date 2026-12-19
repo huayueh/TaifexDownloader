@@ -113,9 +113,19 @@ public abstract class AbstractDownloader implements Downloader {
 
             try {
                 if (HttpGet.METHOD_NAME.equals(requestMethod)) {
+                    if (fetchStart.equals(LocalDate.now()) && !isReadyToday()) {
+                        logger.info("{} today's data not ready yet, skipping {}", getName(), fetchStart);
+                        fetchStart = fetchEnd.plusDays(1);
+                        fetchEnd = fetchStart;
+                        continue;
+                    }
                     HttpGet httpMsg = new HttpGet(getParams());
                     response = httpClient.execute(httpMsg);
                 } else {
+                    LocalDate effectiveEnd = resolveMaxEndDate(endDate, LocalDate.now(), isReadyToday());
+                    if (fetchStart.isAfter(effectiveEnd)) {
+                        break;
+                    }
                     HttpPost httpMsg = new HttpPost(getParams());
                     httpMsg.setEntity(new UrlEncodedFormEntity(postPayload()));
                     response = httpClient.execute(httpMsg);
@@ -158,23 +168,26 @@ public abstract class AbstractDownloader implements Downloader {
     }
 
     protected String getFetchEnd() {
-        LocalDate end = fetchStart.with(lastDayOfMonth());
-        if(end.isAfter(LocalDate.now())){
-            LocalDate date = LocalDate.now();
-            DayOfWeek day = date.getDayOfWeek();
-            if (DayOfWeek.SUNDAY == day) {
-                this.fetchEnd = date.plusDays(-2);
-            } else if(DayOfWeek.SATURDAY == day) {
-                this.fetchEnd = date.plusDays(-1);
-            } else if(!isReadyToday()){
-                this.fetchEnd = date.plusDays(-1);
-            } else {
-                this.fetchEnd = date;
-            }
-        } else {
-            this.fetchEnd = fetchStart.with(lastDayOfMonth());
-        }
+        LocalDate monthEnd = fetchStart.with(lastDayOfMonth());
+        LocalDate maxEnd = resolveMaxEndDate(endDate, LocalDate.now(), isReadyToday());
+        this.fetchEnd = monthEnd.isBefore(maxEnd) ? monthEnd : maxEnd;
         return fetchEnd.format(DateTimeFormatter.ofPattern(datePattern));
+    }
+
+    static LocalDate resolveMaxEndDate(LocalDate endDate, LocalDate today, boolean readyToday) {
+        if (!endDate.isBefore(today)) {
+            DayOfWeek day = today.getDayOfWeek();
+            LocalDate cap;
+            if (day == DayOfWeek.SUNDAY) {
+                cap = today.minusDays(2);
+            } else if (day == DayOfWeek.SATURDAY || !readyToday) {
+                cap = today.minusDays(1);
+            } else {
+                cap = today;
+            }
+            return endDate.isAfter(cap) ? cap : endDate;
+        }
+        return endDate;
     }
 
     @Override
@@ -196,7 +209,17 @@ public abstract class AbstractDownloader implements Downloader {
 
     protected boolean isReadyToday() {
         return true;
-//        return LocalTime.now().isBefore(LocalTime.of(21, 0));
+    }
+
+    protected boolean isWeekdayAtOrAfter(LocalTime cutoff) {
+        return isWeekdayAtOrAfter(LocalDate.now(), LocalTime.now(), cutoff);
+    }
+
+    static boolean isWeekdayAtOrAfter(LocalDate date, LocalTime now, LocalTime cutoff) {
+        DayOfWeek day = date.getDayOfWeek();
+        return day != DayOfWeek.SATURDAY
+                && day != DayOfWeek.SUNDAY
+                && !now.isBefore(cutoff);
     }
 
     protected List<NameValuePair> postPayload() {

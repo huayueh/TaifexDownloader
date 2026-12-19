@@ -8,7 +8,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.stream.IntStream;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -75,7 +74,7 @@ public class CreditTransDwner extends AbstractDownloader {
 
     @Override
     protected boolean isReadyToday() {
-        return LocalTime.now().isBefore(LocalTime.of(21, 0));
+        return isWeekdayAtOrAfter(LocalTime.of(21, 0));
     }
 
     @Override
@@ -85,19 +84,23 @@ public class CreditTransDwner extends AbstractDownloader {
 
         try {
             rep = new JSONObject(new JSONTokener(is));
-        }finally {
+        } finally {
             IOUtils.closeQuietly(is);
         }
 
-        if (!"OK".equals(rep.getString("stat"))){
+        if (!"OK".equals(rep.optString("stat"))) {
             logger.debug("{} don't have data", fetchStart);
             return true;
         }
 
-        String date = rep.getString("date");
+        String date = rep.optString("date");
         try {
-            JSONArray data = rep.getJSONArray("creditList");
-            IntStream.range(0, 4).forEach(idx -> {
+            JSONArray data = extractMarginData(rep);
+            if (data == null) {
+                logger.warn("{} unexpected MI_MARGN schema (no tables[].data or creditList)", date);
+                return true;
+            }
+            for (int idx = 0; idx < data.length(); idx++) {
                 JSONArray e = data.getJSONArray(idx);
                 String unit = e.getString(0);
                 String buy = e.getString(1);
@@ -114,15 +117,34 @@ public class CreditTransDwner extends AbstractDownloader {
 
                 logger.debug("{},{},{},{},{},{},{}", date, unit, buy, sell, reimburse, yesterday, today);
                 lines.add(String.format("%s,%s,%s,%s,%s,%s,%s", date, unit, buy, sell, reimburse, yesterday, today));
-            });
+            }
         } catch (JSONException e) {
-            if (!e.getMessage().contains("not found")){
+            if (!e.getMessage().contains("not found")) {
                 throw e;
             }
         }
-        storage.save(lines, this);
+        if (!lines.isEmpty()) {
+            storage.save(lines, this);
+        }
 
         return true;
+    }
+
+    private static JSONArray extractMarginData(JSONObject rep) {
+        if (rep.has("tables")) {
+            JSONArray tables = rep.getJSONArray("tables");
+            for (int i = 0; i < tables.length(); i++) {
+                JSONObject table = tables.optJSONObject(i);
+                if (table != null && table.has("data")) {
+                    return table.getJSONArray("data");
+                }
+            }
+            return null;
+        }
+        if (rep.has("creditList")) {
+            return rep.getJSONArray("creditList");
+        }
+        return null;
     }
 
 }

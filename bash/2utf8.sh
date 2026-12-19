@@ -1,6 +1,15 @@
 #!/bin/bash
-find $1 -name '*.csv'| (while read file; do
-cat $file | iconv -f BIG5-HKSCS -t utf-8 | sed 's/-/0/g' | sed 's#^\([0-9]\{4\}\)\/\([0-9]\{1,\}\)\/\([0-9]\{1,\}\)#\1-\2-\3#g' | sed 's/[[:blank:]]//g' > "$file.bq"
-rm "$file"
-echo "$file done"
-done);
+set -euo pipefail
+
+# Convert TAIFEX BIG5-HKSCS CSVs to UTF-8, normalize dates to YYYY-MM-DD,
+# replace only standalone '-' placeholders with '0' (preserving negative signs),
+# and drop trailing blank/note lines so files stay strictly header + data rows.
+find "$1" -type f -name '*.csv' | while IFS= read -r file; do
+    iconv -f BIG5-HKSCS -t utf-8 "$file" \
+        | tr -d '\r' \
+        | sed 's/[[:blank:]]//g' \
+        | sed -E 's#^([0-9]{4})/([0-9]{1,})/([0-9]{1,})#\1-\2-\3#; s/(^|,)-(,|$)/\10\2/g; s/(^|,)-(,|$)/\10\2/g' \
+        | grep -E '^(日期|交易日期|[0-9]{4}-)' > "$file.bq"
+    rm "$file"
+    echo "$file done"
+done

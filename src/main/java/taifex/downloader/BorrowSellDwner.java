@@ -61,7 +61,7 @@ public class BorrowSellDwner extends AbstractDownloader {
 
     @Override
     protected boolean isReadyToday() {
-        return LocalTime.now().isBefore(LocalTime.of(21, 0));
+        return isWeekdayAtOrAfter(LocalTime.of(21, 0));
     }
 
     protected List<NameValuePair> postPayload() {
@@ -142,7 +142,9 @@ public class BorrowSellDwner extends AbstractDownloader {
                 throw e;
             }
         }
-        storage.save(lines, this);
+        if (!lines.isEmpty()) {
+            storage.save(lines, this);
+        }
 
         return true;
     }
