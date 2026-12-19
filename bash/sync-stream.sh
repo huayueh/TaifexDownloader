@@ -30,10 +30,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-find "$SRC_DIR" -type f -name "$PATTERN" | while IFS= read -r src; do
+if [ ! -d "$SRC_DIR" ]; then
+    exit 0
+fi
+
+DIVERGED=0
+while IFS= read -r src; do
     rel="${src#"$SRC_DIR"/}"
     dst="$DST_DIR/$rel"
     mkdir -p "$(dirname "$dst")"
+
+    src_bytes=$(wc -c < "$src" | tr -d ' ')
+    if [ "$src_bytes" -eq 0 ]; then
+        echo "WARN: $src is empty (0 bytes); skipping sync for $dst" >&2
+        continue
+    fi
 
     if [ ! -f "$dst" ]; then
         TMP_FILE="$TMP_PARENT/.sync_tmp.$$"
@@ -50,11 +61,14 @@ find "$SRC_DIR" -type f -name "$PATTERN" | while IFS= read -r src; do
     fi
 
     dst_bytes=$(wc -c < "$dst" | tr -d ' ')
-    src_bytes=$(wc -c < "$src" | tr -d ' ')
 
-    if [ "$src_bytes" -eq 0 ]; then
-        echo "WARN: $src is empty (0 bytes); skipping sync for $dst" >&2
-        continue
+    if [ "$dst_bytes" -gt 0 ]; then
+        last_byte=$(tail -c 1 "$dst" | od -An -tx1 | tr -d ' \n')
+        if [ "$last_byte" != "0a" ]; then
+            echo "WARN: $dst does not end with newline (possible torn write); skipping append (use --force to replace)" >&2
+            DIVERGED=1
+            continue
+        fi
     fi
 
     if [ "$dst_bytes" -gt 0 ] && [ "$src_bytes" -gt "$dst_bytes" ] && head -c "$dst_bytes" "$src" | cmp -s - "$dst"; then
@@ -68,5 +82,10 @@ find "$SRC_DIR" -type f -name "$PATTERN" | while IFS= read -r src; do
         echo "force-replaced $dst"
     else
         echo "WARN: $dst diverges before EOF (src=$src_bytes, dst=$dst_bytes); skipping overwrite to avoid Splunk duplicates (use --force to replace)" >&2
+        DIVERGED=1
     fi
-done
+done < <(find "$SRC_DIR" -type f -name "$PATTERN" | sort)
+
+if [ "$DIVERGED" -ne 0 ]; then
+    exit 2
+fi

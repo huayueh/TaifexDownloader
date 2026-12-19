@@ -75,6 +75,11 @@ public class TwseInsDwner extends AbstractDownloader {
     }
 
     @Override
+    protected boolean skipWeekends() {
+        return true;
+    }
+
+    @Override
     public boolean processResponse(InputStream is) {
         JSONObject rep;
         List<String> lines = new ArrayList<>();
@@ -110,8 +115,12 @@ public class TwseInsDwner extends AbstractDownloader {
                 throw e;
             }
         }
-        lines.remove(lines.size()-1); //remove total
-        storage.save(lines, this);
+        if (!lines.isEmpty()) {
+            lines.remove(lines.size() - 1); //remove total
+        }
+        if (!lines.isEmpty()) {
+            storage.save(lines, this);
+        }
 
         return true;
     }

@@ -2,7 +2,7 @@
 <Configuration staus="INFO" monitorInterval="60">
 	<Properties>
 		<Property name="Log4jContextSelector">org.apache.logging.log4j.core.async.AsyncLoggerContextSelector</Property>
-		<Property name="log.location">target/logs</Property>
+		<Property name="log.location">${sys:log.location:-target/logs}</Property>
 		<Property name="app.name">taifex-downloader</Property>
 	</Properties>
 

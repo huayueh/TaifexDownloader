@@ -88,6 +88,7 @@ abstract class AbstractTwseJsonDownloader extends AbstractDownloader {
             logger.info("{} skipping non-month-end date {}", getName(), cap);
             return;
         }
+        boolean sawError = false;
         for (LocalDate day = cap; !day.isBefore(startDate); day = day.minusDays(1)) {
             DayOfWeek dow = day.getDayOfWeek();
             if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) {
@@ -98,7 +99,15 @@ abstract class AbstractTwseJsonDownloader extends AbstractDownloader {
             String snapshotUrl = getParams();
             try {
                 org.apache.http.HttpResponse response = executeHttpGet(snapshotUrl);
+                int status = response.getStatusLine() != null ? response.getStatusLine().getStatusCode() : 200;
                 org.apache.http.HttpEntity entity = response.getEntity();
+                if (status >= 500) {
+                    logger.error("{} HTTP {} for {}", getName(), status, day);
+                    org.apache.http.util.EntityUtils.consumeQuietly(entity);
+                    sawError = true;
+                    sleepPolite();
+                    continue;
+                }
                 if (entity != null && parseAndSave(entity.getContent(), true)) {
                     logger.info("{} month-end snapshot fetched for {}", getName(), day);
                     sleepPolite();
@@ -106,8 +115,12 @@ abstract class AbstractTwseJsonDownloader extends AbstractDownloader {
                 }
             } catch (Exception ex) {
                 logger.error("Failed fetching {} for {}", getName(), day, ex);
+                sawError = true;
             }
             sleepPolite();
+        }
+        if (sawError) {
+            markHardFailure();
         }
     }
 

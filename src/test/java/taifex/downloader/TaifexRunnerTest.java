@@ -109,4 +109,13 @@ public class TaifexRunnerTest {
             verify(d).download();
         }
     }
+
+    @Test
+    public void testRunDownloadsWithStatus_CountsFailuresAndContinues() {
+        doThrow(new RuntimeException("boom")).when(mockOptionDwner).download();
+        int failures = TaifexRunner.runDownloadsWithStatus(mockStorage, 2023, 10, 26);
+        org.junit.Assert.assertEquals(1, failures);
+        verify(mockFutureDwner).download();
+        verify(mockOpDeltaDwner).download();
+    }
 }

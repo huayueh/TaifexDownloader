@@ -22,9 +22,11 @@ import org.apache.http.HttpEntity;
 import org.apache.http.HttpResponse;
 import org.apache.http.NameValuePair;
 import org.apache.http.client.HttpClient;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPost;
+import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.conn.ssl.NoopHostnameVerifier;
 import org.apache.http.conn.ssl.SSLConnectionSocketFactory;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -32,6 +34,7 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.client.LaxRedirectStrategy;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.http.ssl.SSLContexts;
+import org.apache.http.util.EntityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import taifex.storage.Storage;
@@ -39,8 +42,14 @@ import taifex.storage.Storage;
 public abstract class AbstractDownloader implements Downloader {
     private static final Logger logger = LoggerFactory.getLogger(AbstractDownloader.class);
     private static final String commodity = "all";
+    static final int CONNECT_TIMEOUT_MS = 15_000;
+    static final int CONNECTION_REQUEST_TIMEOUT_MS = 15_000;
+    static final int SOCKET_TIMEOUT_MS = 60_000;
+    private static final int MAX_HTTP_RETRIES = 2;
+    private static final long RETRY_BACKOFF_MS = 2_000L;
     private HttpClient httpClient;
     private Downloader dwner = this;
+    private boolean hardFailure = false;
 
     protected final Storage storage;
     protected String requestMethod = HttpPost.METHOD_NAME;
@@ -64,6 +73,14 @@ public abstract class AbstractDownloader implements Downloader {
         this.httpClient = createClient();
     }
 
+    static RequestConfig buildRequestConfig() {
+        return RequestConfig.custom()
+                .setConnectTimeout(CONNECT_TIMEOUT_MS)
+                .setConnectionRequestTimeout(CONNECTION_REQUEST_TIMEOUT_MS)
+                .setSocketTimeout(SOCKET_TIMEOUT_MS)
+                .build();
+    }
+
     private HttpClient createClient() {
         try {
             SSLContext sslContext = SSLContexts.custom()
@@ -74,12 +91,56 @@ public abstract class AbstractDownloader implements Downloader {
                             {"SSLv2Hello", "SSLv3", "TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"}, null,
                             NoopHostnameVerifier.INSTANCE);
             CloseableHttpClient client = HttpClients.custom()
+                    .setDefaultRequestConfig(buildRequestConfig())
                     .setSSLSocketFactory(sslConnectionSocketFactory)
                     .setRedirectStrategy(new LaxRedirectStrategy())
                     .build();
             return client;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    public boolean hasHardFailure() {
+        return hardFailure;
+    }
+
+    protected void markHardFailure() {
+        this.hardFailure = true;
+    }
+
+    protected HttpResponse executeWithRetry(HttpUriRequest request) throws IOException {
+        if (httpClient == null) {
+            throw new IllegalStateException("Null HttpClient");
+        }
+        IOException lastEx = null;
+        for (int attempt = 0; attempt <= MAX_HTTP_RETRIES; attempt++) {
+            try {
+                HttpResponse response = httpClient.execute(request);
+                int status = response.getStatusLine() != null ? response.getStatusLine().getStatusCode() : 200;
+                if (status >= 500 && attempt < MAX_HTTP_RETRIES) {
+                    logger.warn("{} HTTP {} for {} (attempt {}/{}); retrying", getName(), status, request.getURI(), attempt + 1, MAX_HTTP_RETRIES + 1);
+                    EntityUtils.consumeQuietly(response.getEntity());
+                    sleepBackoff(attempt);
+                    continue;
+                }
+                return response;
+            } catch (IOException ex) {
+                lastEx = ex;
+                if (attempt < MAX_HTTP_RETRIES) {
+                    logger.warn("{} I/O error for {} (attempt {}/{}): {}; retrying", getName(), request.getURI(), attempt + 1, MAX_HTTP_RETRIES + 1, ex.getMessage());
+                    sleepBackoff(attempt);
+                }
+            }
+        }
+        throw lastEx;
+    }
+
+    private static void sleepBackoff(int attempt) {
+        try {
+            Thread.sleep(RETRY_BACKOFF_MS * (attempt + 1));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -105,9 +166,11 @@ public abstract class AbstractDownloader implements Downloader {
     @Override
     public void download() {
         logger.debug("{} starting", this.getName());
+        this.hardFailure = false;
         if (httpClient == null)
             throw new IllegalStateException("Null HttpClient");
 
+        LocalDate runToday = LocalDate.now();
         while (!fetchEnd.isAfter(endDate)) {
             InputStream is = null;
             HttpResponse response;
@@ -119,24 +182,32 @@ public abstract class AbstractDownloader implements Downloader {
                         fetchEnd = fetchStart;
                         continue;
                     }
-                    if (fetchStart.equals(LocalDate.now()) && !isReadyToday()) {
+                    if (fetchStart.equals(runToday) && !isReadyToday()) {
                         logger.info("{} today's data not ready yet, skipping {}", getName(), fetchStart);
                         fetchStart = fetchEnd.plusDays(1);
                         fetchEnd = fetchStart;
                         continue;
                     }
                     HttpGet httpMsg = new HttpGet(getParams());
-                    response = httpClient.execute(httpMsg);
+                    response = executeWithRetry(httpMsg);
                 } else {
-                    LocalDate effectiveEnd = resolveMaxEndDate(endDate, LocalDate.now(), isReadyToday());
+                    LocalDate effectiveEnd = resolveMaxEndDate(endDate, runToday, isReadyToday());
                     if (fetchStart.isAfter(effectiveEnd)) {
                         break;
                     }
                     HttpPost httpMsg = new HttpPost(getParams());
                     httpMsg.setEntity(new UrlEncodedFormEntity(postPayload()));
-                    response = httpClient.execute(httpMsg);
+                    response = executeWithRetry(httpMsg);
                 }
+                int status = response.getStatusLine() != null ? response.getStatusLine().getStatusCode() : 200;
                 HttpEntity entity = response.getEntity();
+                if (status >= 500) {
+                    logger.error("{} HTTP {} for {} after retries", getName(), status, fetchStart);
+                    EntityUtils.consumeQuietly(entity);
+                    hardFailure = true;
+                    setFetched();
+                    continue;
+                }
 
                 if (entity != null) {
                     is = entity.getContent();
@@ -144,19 +215,22 @@ public abstract class AbstractDownloader implements Downloader {
 
                 if (is != null && processResponse(is)) {
                     setFetched();
+                } else {
+                    logger.error("{} failed processing response for {}", getName(), fetchStart);
+                    hardFailure = true;
+                    setFetched();
                 }
             } catch (IOException ex) {
-                logger.error("", ex);
+                logger.error("{} failed fetching {}: {}", getName(), fetchStart, ex.getMessage(), ex);
+                hardFailure = true;
+                setFetched();
             }
         }
         logger.info(getName() + " update finish!");
     }
 
     protected HttpResponse executeHttpGet(String requestUrl) throws IOException {
-        if (httpClient == null) {
-            throw new IllegalStateException("Null HttpClient");
-        }
-        return httpClient.execute(new HttpGet(requestUrl));
+        return executeWithRetry(new HttpGet(requestUrl));
     }
 
     @Override

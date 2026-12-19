@@ -60,6 +60,11 @@ public class BorrowSellDwner extends AbstractDownloader {
     }
 
     @Override
+    protected boolean skipWeekends() {
+        return true;
+    }
+
+    @Override
     protected boolean isReadyToday() {
         return isWeekdayAtOrAfter(LocalTime.of(21, 0));
     }

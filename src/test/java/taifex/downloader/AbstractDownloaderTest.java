@@ -1,5 +1,6 @@
 package taifex.downloader;
 
+import org.apache.http.client.config.RequestConfig;
 import org.junit.Test;
 import taifex.storage.Storage;
 
@@ -14,6 +15,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,5 +56,30 @@ public class AbstractDownloaderTest {
         DailyFxRateDwner d = new DailyFxRateDwner(new URL("https://www.taifex.com.tw/cht/3/dailyFXRateDown"), storage);
         assertTrue(d.processResponse(new ByteArrayInputStream("<!DOCTYPE html><html>Just a moment...</html>".getBytes(StandardCharsets.UTF_8))));
         verify(storage, never()).save(any(InputStream.class), any(Downloader.class));
+    }
+
+    @Test
+    public void testBuildRequestConfigHasTimeouts() {
+        RequestConfig cfg = AbstractDownloader.buildRequestConfig();
+        assertEquals(AbstractDownloader.CONNECT_TIMEOUT_MS, cfg.getConnectTimeout());
+        assertEquals(AbstractDownloader.CONNECTION_REQUEST_TIMEOUT_MS, cfg.getConnectionRequestTimeout());
+        assertEquals(AbstractDownloader.SOCKET_TIMEOUT_MS, cfg.getSocketTimeout());
+    }
+
+    @Test
+    public void testTwseInsDwnerHandlesEmptyOkDataAndSkipsWeekends() throws Exception {
+        Storage storage = mock(Storage.class);
+        TwseInsDwner d = new TwseInsDwner(new URL("https://www.twse.com.tw/fund/BFI82U"), storage);
+        assertTrue(d.skipWeekends());
+        String emptyJson = "{\"stat\":\"OK\",\"date\":\"20261218\",\"data\":[]}";
+        assertTrue(d.processResponse(new ByteArrayInputStream(emptyJson.getBytes(StandardCharsets.UTF_8))));
+        verify(storage, never()).save(anyList(), any(Downloader.class));
+    }
+
+    @Test
+    public void testCreditAndBorrowSkipWeekends() throws Exception {
+        Storage storage = mock(Storage.class);
+        assertTrue(new CreditTransDwner(new URL("https://www.twse.com.tw/exchangeReport/MI_MARGN"), storage).skipWeekends());
+        assertTrue(new BorrowSellDwner(new URL("https://www.twse.com.tw/exchangeReport/TWT93U"), storage).skipWeekends());
     }
 }

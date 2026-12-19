@@ -109,4 +109,24 @@ public class TwseRunnerTest {
             verify(d).download();
         }
     }
+
+    @Test
+    public void testRunDownloadsWithStatus_CountsHardFailure() throws MalformedURLException {
+        AbstractDownloader failing = new AbstractDownloader(new URL("https://www.twse.com.tw/exchangeReport/MI_MARGN"), mockStorage) {
+            @Override
+            public void download() {
+                markHardFailure();
+            }
+
+            @Override
+            protected String getParams() {
+                return url.toExternalForm();
+            }
+        };
+        when(mockDownloaderFactory.createCreditTransDwner(any(URL.class), eq(mockStorage))).thenReturn(failing);
+        int failures = TwseRunner.runDownloadsWithStatus(mockStorage, 2023, 10, 26);
+        org.junit.Assert.assertEquals(1, failures);
+        verify(mockBorrowSellDwner).download();
+        verify(mockTwseValuationDwner).download();
+    }
 }
