@@ -35,6 +35,31 @@ public class DefaultDownloaderFactory implements DownloaderFactory {
     }
 
     @Override
+    public Downloader createPutCallRatioDwner(URL url, Storage storage) {
+        return new PutCallRationDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createDailyFxRateDwner(URL url, Storage storage) {
+        return new DailyFxRateDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createFutureInsAhDwner(URL url, Storage storage) {
+        return new FutureInsAhDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createOpInsAhDwner(URL url, Storage storage) {
+        return new OpInsAhDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createOpDeltaDwner(URL url, Storage storage) {
+        return new OpDeltaDwner(url, storage);
+    }
+
+    @Override
     public Downloader createTwseInsDwner(URL url, Storage storage) {
         return new TwseInsDwner(url, storage);
     }
@@ -57,5 +82,40 @@ public class DefaultDownloaderFactory implements DownloaderFactory {
     @Override
     public Downloader createTwseVolDwner(URL url, Storage storage) {
         return new TwseVolDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseDayTradeDwner(URL url, Storage storage) {
+        return new TwseDayTradeDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseTotalReturnDwner(URL url, Storage storage) {
+        return new TwseTotalReturnDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseSectorVolDwner(URL url, Storage storage) {
+        return new TwseSectorVolDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseMarketBreadthDwner(URL url, Storage storage) {
+        return new TwseMarketBreadthDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseIndicesDwner(URL url, Storage storage) {
+        return new TwseIndicesDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseQfiisDwner(URL url, Storage storage) {
+        return new TwseQfiisDwner(url, storage);
+    }
+
+    @Override
+    public Downloader createTwseValuationDwner(URL url, Storage storage) {
+        return new TwseValuationDwner(url, storage);
     }
 }

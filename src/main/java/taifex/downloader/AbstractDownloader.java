@@ -2,6 +2,7 @@ package taifex.downloader;
 
 import static java.time.temporal.TemporalAdjusters.lastDayOfMonth;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -113,6 +114,11 @@ public abstract class AbstractDownloader implements Downloader {
 
             try {
                 if (HttpGet.METHOD_NAME.equals(requestMethod)) {
+                    if (skipWeekends() && isWeekend(fetchStart)) {
+                        fetchStart = fetchEnd.plusDays(1);
+                        fetchEnd = fetchStart;
+                        continue;
+                    }
                     if (fetchStart.equals(LocalDate.now()) && !isReadyToday()) {
                         logger.info("{} today's data not ready yet, skipping {}", getName(), fetchStart);
                         fetchStart = fetchEnd.plusDays(1);
@@ -146,9 +152,33 @@ public abstract class AbstractDownloader implements Downloader {
         logger.info(getName() + " update finish!");
     }
 
+    protected HttpResponse executeHttpGet(String requestUrl) throws IOException {
+        if (httpClient == null) {
+            throw new IllegalStateException("Null HttpClient");
+        }
+        return httpClient.execute(new HttpGet(requestUrl));
+    }
+
     @Override
     public boolean processResponse(InputStream is) {
-        return storage.save(is, this);
+        BufferedInputStream bis = is instanceof BufferedInputStream ? (BufferedInputStream) is : new BufferedInputStream(is);
+        bis.mark(64);
+        try {
+            byte[] buf = new byte[64];
+            int read = bis.read(buf);
+            if (read > 0) {
+                String head = new String(buf, 0, read).trim();
+                if (head.startsWith("<")) {
+                    logger.warn("{} received HTML instead of CSV around {}; skipping save", getName(), fetchStart);
+                    return true;
+                }
+            }
+            bis.reset();
+        } catch (IOException e) {
+            logger.error("Failed inspecting response stream for {}", getName(), e);
+            return false;
+        }
+        return storage.save(bis, this);
     }
 
     @Override
@@ -209,6 +239,15 @@ public abstract class AbstractDownloader implements Downloader {
 
     protected boolean isReadyToday() {
         return true;
+    }
+
+    protected boolean skipWeekends() {
+        return false;
+    }
+
+    private static boolean isWeekend(LocalDate date) {
+        DayOfWeek dow = date.getDayOfWeek();
+        return dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY;
     }
 
     protected boolean isWeekdayAtOrAfter(LocalTime cutoff) {

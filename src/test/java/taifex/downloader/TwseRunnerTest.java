@@ -33,6 +33,20 @@ public class TwseRunnerTest {
     private Downloader mockTwseDwner;
     @Mock
     private Downloader mockTwseVolDwner;
+    @Mock
+    private Downloader mockTwseDayTradeDwner;
+    @Mock
+    private Downloader mockTwseTotalReturnDwner;
+    @Mock
+    private Downloader mockTwseSectorVolDwner;
+    @Mock
+    private Downloader mockTwseMarketBreadthDwner;
+    @Mock
+    private Downloader mockTwseIndicesDwner;
+    @Mock
+    private Downloader mockTwseQfiisDwner;
+    @Mock
+    private Downloader mockTwseValuationDwner;
 
     @Before
     public void setUp() throws MalformedURLException {
@@ -42,6 +56,13 @@ public class TwseRunnerTest {
         when(mockDownloaderFactory.createBorrowSellDwner(any(URL.class), eq(mockStorage))).thenReturn(mockBorrowSellDwner);
         when(mockDownloaderFactory.createTwseDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseDwner);
         when(mockDownloaderFactory.createTwseVolDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseVolDwner);
+        when(mockDownloaderFactory.createTwseDayTradeDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseDayTradeDwner);
+        when(mockDownloaderFactory.createTwseTotalReturnDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseTotalReturnDwner);
+        when(mockDownloaderFactory.createTwseSectorVolDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseSectorVolDwner);
+        when(mockDownloaderFactory.createTwseMarketBreadthDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseMarketBreadthDwner);
+        when(mockDownloaderFactory.createTwseIndicesDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseIndicesDwner);
+        when(mockDownloaderFactory.createTwseQfiisDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseQfiisDwner);
+        when(mockDownloaderFactory.createTwseValuationDwner(any(URL.class), eq(mockStorage))).thenReturn(mockTwseValuationDwner);
 
         // Set the mock factory in TwseRunner
         TwseRunner.setDownloaderFactory(mockDownloaderFactory);
@@ -79,5 +100,13 @@ public class TwseRunnerTest {
         verify(mockTwseVolDwner).setStart(year, month, 1);
         verify(mockTwseVolDwner).setEnd(year, month, day);
         verify(mockTwseVolDwner).download();
+
+        for (Downloader d : new Downloader[]{
+                mockTwseDayTradeDwner, mockTwseTotalReturnDwner, mockTwseSectorVolDwner,
+                mockTwseMarketBreadthDwner, mockTwseIndicesDwner, mockTwseQfiisDwner, mockTwseValuationDwner}) {
+            verify(d).setStart(year, month, 1);
+            verify(d).setEnd(year, month, day);
+            verify(d).download();
+        }
     }
 }

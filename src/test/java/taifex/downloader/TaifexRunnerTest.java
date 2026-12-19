@@ -35,6 +35,16 @@ public class TaifexRunnerTest {
     private Downloader mockFutureBigTraderOiDwner;
     @Mock
     private Downloader mockOpBigTraderOiDwner;
+    @Mock
+    private Downloader mockPutCallRatioDwner;
+    @Mock
+    private Downloader mockDailyFxRateDwner;
+    @Mock
+    private Downloader mockFutureInsAhDwner;
+    @Mock
+    private Downloader mockOpInsAhDwner;
+    @Mock
+    private Downloader mockOpDeltaDwner;
 
     @Before
     public void setUp() throws MalformedURLException {
@@ -45,6 +55,11 @@ public class TaifexRunnerTest {
         when(mockDownloaderFactory.createOpInsDwner(any(URL.class), eq(mockStorage))).thenReturn(mockOpInsDwner);
         when(mockDownloaderFactory.createFutureBigTraderOiDwner(any(URL.class), eq(mockStorage))).thenReturn(mockFutureBigTraderOiDwner);
         when(mockDownloaderFactory.createOpBigTraderOiDwner(any(URL.class), eq(mockStorage))).thenReturn(mockOpBigTraderOiDwner);
+        when(mockDownloaderFactory.createPutCallRatioDwner(any(URL.class), eq(mockStorage))).thenReturn(mockPutCallRatioDwner);
+        when(mockDownloaderFactory.createDailyFxRateDwner(any(URL.class), eq(mockStorage))).thenReturn(mockDailyFxRateDwner);
+        when(mockDownloaderFactory.createFutureInsAhDwner(any(URL.class), eq(mockStorage))).thenReturn(mockFutureInsAhDwner);
+        when(mockDownloaderFactory.createOpInsAhDwner(any(URL.class), eq(mockStorage))).thenReturn(mockOpInsAhDwner);
+        when(mockDownloaderFactory.createOpDeltaDwner(any(URL.class), eq(mockStorage))).thenReturn(mockOpDeltaDwner);
 
         // Set the mock factory in TaifexRunner
         TaifexRunner.setDownloaderFactory(mockDownloaderFactory);
@@ -87,5 +102,11 @@ public class TaifexRunnerTest {
         verify(mockOpBigTraderOiDwner).setStart(year, month, 1);
         verify(mockOpBigTraderOiDwner).setEnd(year, month, day);
         verify(mockOpBigTraderOiDwner).download();
+
+        for (Downloader d : new Downloader[]{mockPutCallRatioDwner, mockDailyFxRateDwner, mockFutureInsAhDwner, mockOpInsAhDwner, mockOpDeltaDwner}) {
+            verify(d).setStart(year, month, 1);
+            verify(d).setEnd(year, month, day);
+            verify(d).download();
+        }
     }
 }
