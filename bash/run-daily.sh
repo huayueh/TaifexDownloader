@@ -121,7 +121,7 @@ fi
 
 # Previous-month catch-up on days 01..05 to recover missed month-end / CNY-boundary runs
 if [ "$EXPLICIT_DATE" -eq 0 ] && [ "$((10#$DAY))" -le 5 ]; then
-    PREV_DATE="$(date -v1d -v-1d +"%Y %m %d")"
+    PREV_DATE="$(python3 -c 'import datetime; d=datetime.date.today().replace(day=1)-datetime.timedelta(days=1); print(d.strftime("%Y %m %d"))')"
     read -r PREV_Y PREV_M PREV_D <<< "$PREV_DATE"
     PREV_YM="${PREV_Y}_${PREV_M}"
     LAST_MONTH="$(cat "$LAST_MONTH_FILE" 2>/dev/null || true)"
