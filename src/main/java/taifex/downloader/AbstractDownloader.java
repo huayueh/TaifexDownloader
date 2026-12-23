@@ -136,6 +136,34 @@ public abstract class AbstractDownloader implements Downloader {
         throw lastEx;
     }
 
+    private HttpUriRequest buildRequest() throws IOException {
+        if (HttpGet.METHOD_NAME.equals(requestMethod)) {
+            return new HttpGet(getParams());
+        }
+        HttpPost httpMsg = new HttpPost(getParams());
+        httpMsg.setEntity(new UrlEncodedFormEntity(postPayload()));
+        return httpMsg;
+    }
+
+    private boolean retryProcessResponse() throws IOException {
+        for (int attempt = 0; attempt < MAX_HTTP_RETRIES; attempt++) {
+            logger.warn("{} retrying full download for {} (attempt {}/{})", getName(), fetchStart, attempt + 2, MAX_HTTP_RETRIES + 1);
+            sleepBackoff(attempt);
+            HttpResponse response = executeWithRetry(buildRequest());
+            int status = response.getStatusLine() != null ? response.getStatusLine().getStatusCode() : 200;
+            HttpEntity entity = response.getEntity();
+            if (status >= 500 || entity == null) {
+                EntityUtils.consumeQuietly(entity);
+                continue;
+            }
+            if (processResponse(entity.getContent())) {
+                return true;
+            }
+            EntityUtils.consumeQuietly(entity);
+        }
+        return false;
+    }
+
     private static void sleepBackoff(int attempt) {
         try {
             Thread.sleep(RETRY_BACKOFF_MS * (attempt + 1));
@@ -216,9 +244,14 @@ public abstract class AbstractDownloader implements Downloader {
                 if (is != null && processResponse(is)) {
                     setFetched();
                 } else {
-                    logger.error("{} failed processing response for {}", getName(), fetchStart);
-                    hardFailure = true;
-                    setFetched();
+                    EntityUtils.consumeQuietly(entity);
+                    if (!append() && retryProcessResponse()) {
+                        setFetched();
+                    } else {
+                        logger.error("{} failed processing response for {}", getName(), fetchStart);
+                        hardFailure = true;
+                        setFetched();
+                    }
                 }
             } catch (IOException ex) {
                 logger.error("{} failed fetching {}: {}", getName(), fetchStart, ex.getMessage(), ex);

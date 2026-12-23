@@ -82,4 +82,34 @@ public class AbstractDownloaderTest {
         assertTrue(new CreditTransDwner(new URL("https://www.twse.com.tw/exchangeReport/MI_MARGN"), storage).skipWeekends());
         assertTrue(new BorrowSellDwner(new URL("https://www.twse.com.tw/exchangeReport/TWT93U"), storage).skipWeekends());
     }
+
+    @Test
+    public void testDownloadRetriesProcessResponseFailureWhenNotAppend() throws Exception {
+        Storage storage = mock(Storage.class);
+        org.mockito.Mockito.when(storage.save(any(InputStream.class), any(Downloader.class)))
+                .thenReturn(false)
+                .thenReturn(true);
+
+        org.apache.http.HttpResponse resp = mock(org.apache.http.HttpResponse.class);
+        org.apache.http.StatusLine status = mock(org.apache.http.StatusLine.class);
+        org.apache.http.HttpEntity entity = mock(org.apache.http.HttpEntity.class);
+        org.mockito.Mockito.when(status.getStatusCode()).thenReturn(200);
+        org.mockito.Mockito.when(resp.getStatusLine()).thenReturn(status);
+        org.mockito.Mockito.when(resp.getEntity()).thenReturn(entity);
+        org.mockito.Mockito.when(entity.getContent()).thenAnswer(
+                inv -> new ByteArrayInputStream("2026/12/21,TX,1\n".getBytes(StandardCharsets.UTF_8)));
+
+        OptionDwner d = new OptionDwner(new URL("https://www.taifex.com.tw/cht/3/optDataDown"), storage) {
+            @Override
+            protected org.apache.http.HttpResponse executeWithRetry(org.apache.http.client.methods.HttpUriRequest request) {
+                return resp;
+            }
+        };
+        d.setStart(2026, 12, 1);
+        d.setEnd(2026, 12, 21);
+        d.download();
+
+        assertFalse(d.hasHardFailure());
+        verify(storage, org.mockito.Mockito.times(2)).save(any(InputStream.class), any(Downloader.class));
+    }
 }
